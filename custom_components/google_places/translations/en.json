@@ -1,0 +1,20 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Google Places",
+        "description": "Key from a Google Cloud project with Places API (New) enabled and billing set up.",
+        "data": {
+          "api_key": "API key"
+        }
+      }
+    },
+    "error": {
+      "invalid_api_key": "Google rejected the key, or Places API (New) is not enabled for its project.",
+      "cannot_connect": "Could not reach Google Places."
+    },
+    "abort": {
+      "single_instance_allowed": "Google Places is already set up."
+    }
+  }
+}

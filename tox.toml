@@ -1,0 +1,26 @@
+requires = [ "tox>=4.64.7", "tox-uv>=1.36.1" ]
+env_list = [ "3.14", "type" ]
+
+[env_run_base]
+description = "run the tests with pytest under {base_python}"
+default_base_python = [ "3.14" ]
+skip_install = true
+dependency_groups = [ "test" ]
+commands = [
+  [
+    "python",
+    "-m",
+    "pytest",
+    { replace = "posargs", default = [ "--cov", "--cov-config=pyproject.toml", "--cov-report", "term-missing:skip-covered" ], extend = true },
+  ],
+]
+
+[env.type]
+description = "type check with ty"
+dependency_groups = [ "type" ]
+commands = [ [ "ty", "check", "custom_components", "tests" ] ]
+
+[env.dev]
+description = "development environment"
+dependency_groups = [ "dev" ]
+commands = [ [ "python", "-c", "print('{env_python}')" ] ]
