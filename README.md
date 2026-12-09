@@ -18,7 +18,8 @@ zones; any frontend card or script that speaks Home Assistant's websocket API ca
 
 ## Use
 
-Send `google_places/nearby` with `latitude` and `longitude`:
+Send `google_places/nearby` with `latitude` and `longitude` from an admin account; other users get `unauthorized`, so
+they cannot spend the key's budget:
 
 ```json
 {
@@ -39,13 +40,15 @@ The result is the nearest place, or `null` when nothing is close:
 }
 ```
 
-A lookup first searches 50 m around the point for any place. When that finds nothing it searches 500 m for parks,
-trails, beaches and playgrounds, because a stop on a trail is often far from the point Google uses for the whole park.
-Names come back in Home Assistant's language.
+A lookup first searches 50 m around the point for any place. When that finds nothing it searches 150 m for parks,
+trails, beaches and playgrounds, because a stop on a trail is often away from the single point Google keeps for the
+whole park. The wider search stays small so a house next to a park is not named after it. Names come back in Home
+Assistant's language.
 
 ## Cost
 
 Each search is one Nearby Search Pro request. Google gives 5,000 of those free each month and bills the rest, so check
 the [current pricing](https://developers.google.com/maps/billing-and-pricing/pricing) before relying on it. Results,
-including empty ones, are cached in Home Assistant storage per spot of about 11 m, so a place you stop at often costs
-one or two requests in total. A request asks only for the name, type and short address, which keeps it in the Pro tier.
+including empty ones, are kept in Home Assistant storage for 30 days per spot of about 11 m, and lookups for the same
+spot that arrive together share one request, so a place you stop at often costs one or two requests a month. A request
+asks only for the name, type and short address, which keeps it in the Pro tier and gives up after 15 seconds.

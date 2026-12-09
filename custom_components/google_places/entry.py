@@ -34,6 +34,7 @@ class _NearbyMessage(TypedDict):
     longitude: float
 
 
+@websocket_api.require_admin
 @websocket_api.websocket_command({
     vol.Required("type"): "google_places/nearby",
     vol.Required("latitude"): cv.latitude,
@@ -47,8 +48,8 @@ async def _ws_nearby(hass: HomeAssistant, connection: websocket_api.ActiveConnec
         return
     try:
         place = await finder.nearby(msg["latitude"], msg["longitude"])
-    except ClientError as error:
-        connection.send_error(msg["id"], "lookup_failed", str(error))
+    except (ClientError, TimeoutError) as error:
+        connection.send_error(msg["id"], "lookup_failed", str(error) or type(error).__name__)
         return
     connection.send_result(msg["id"], place)
 

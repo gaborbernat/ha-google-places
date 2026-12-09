@@ -51,8 +51,13 @@ async def test_rejected_key_shows_error(
     assert (result["type"], result["errors"]) == (FlowResultType.FORM, {"base": error})
 
 
-async def test_unreachable_google_shows_error(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
-    aioclient_mock.post(_SEARCH_URL, exc=ClientError())
+@pytest.mark.parametrize(
+    "error", [pytest.param(ClientError(), id="network"), pytest.param(TimeoutError(), id="timeout")]
+)
+async def test_unreachable_google_shows_error(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, error: Exception
+) -> None:
+    aioclient_mock.post(_SEARCH_URL, exc=error)
 
     result = await submit_key(hass)
 

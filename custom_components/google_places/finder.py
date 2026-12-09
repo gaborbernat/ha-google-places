@@ -1,9 +1,12 @@
 """Nearest-place lookups against Google Places API (New), cached in Home Assistant storage."""
 
+import asyncio
+from datetime import timedelta
 from typing import TYPE_CHECKING, NotRequired, TypedDict, TypeIs
 
-from aiohttp import ClientPayloadError
+from aiohttp import ClientPayloadError, ClientTimeout
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
 if TYPE_CHECKING:
     from aiohttp import ClientSession
@@ -12,30 +15,51 @@ if TYPE_CHECKING:
 
 class PlaceFinder:
     def __init__(
-        self, client: PlacesClient, store: Store[dict[str, Place | None]], cache: dict[str, Place | None]
+        self, client: PlacesClient, store: Store[dict[str, _CachedPlace]], cache: dict[str, _CachedPlace]
     ) -> None:
         self._client = client
         self._store = store
         self._cache = cache
+        self._lookups: dict[str, asyncio.Task[Place | None]] = {}
 
     @classmethod
     async def load(cls, hass: HomeAssistant, client: PlacesClient) -> PlaceFinder:
-        store: Store[dict[str, Place | None]] = Store(hass, 1, "google_places.cache")
-        return cls(client, store, await store.async_load() or {})
+        store: Store[dict[str, _CachedPlace]] = Store(hass, 1, "google_places.cache")
+        cutoff = _expiry_cutoff()
+        stored = await store.async_load() or {}
+        return cls(client, store, {key: cached for key, cached in stored.items() if cached["fetched"] > cutoff})
 
     async def nearby(self, latitude: float, longitude: float) -> Place | None:
         # About 11 m: stops at the same spot share one lookup.
         key = f"{latitude:.4f},{longitude:.4f}"
-        if key in self._cache:
-            return self._cache[key]
-        # Large places such as parks and trails are often farther than the first search radius from where people stop.
+        if (cached := self._cache.get(key)) is not None and cached["fetched"] > _expiry_cutoff():
+            return cached["place"]
+        # Two browsers rendering the same day ask at once; both wait on one billed lookup.
+        if (lookup := self._lookups.get(key)) is None:
+            lookup = self._lookups[key] = asyncio.create_task(self._lookup(key, latitude, longitude))
+            lookup.add_done_callback(lambda _: self._lookups.pop(key))
+        return await lookup
+
+    async def _lookup(self, key: str, latitude: float, longitude: float) -> Place | None:
+        # A large park's single point can sit far from where people stop in it, so parks get a wider search; it stays
+        # small enough that a house near a park is not named after it.
         outdoor = ("park", "city_park", "dog_park", "national_park", "state_park", "hiking_area", "beach", "playground")
         place = await self._client.search(latitude, longitude, 50, ()) or await self._client.search(
-            latitude, longitude, 500, outdoor
+            latitude, longitude, 150, outdoor
         )
-        self._cache[key] = place
+        self._cache[key] = _CachedPlace(place=place, fetched=dt_util.utcnow().timestamp())
         self._store.async_delay_save(lambda: self._cache, 10)
         return place
+
+
+def _expiry_cutoff() -> float:
+    # Google's terms allow caching Places content only for a limited time; a month also picks up renamed places.
+    return (dt_util.utcnow() - timedelta(days=30)).timestamp()
+
+
+class _CachedPlace(TypedDict):
+    place: Place | None
+    fetched: float
 
 
 class PlacesClient:
@@ -60,7 +84,10 @@ class PlacesClient:
             "X-Goog-FieldMask": "places.displayName,places.primaryTypeDisplayName,places.shortFormattedAddress",
         }
         async with self._session.post(
-            "https://places.googleapis.com/v1/places:searchNearby", json=body, headers=headers
+            "https://places.googleapis.com/v1/places:searchNearby",
+            json=body,
+            headers=headers,
+            timeout=ClientTimeout(total=15),
         ) as response:
             response.raise_for_status()
             payload = await response.json()

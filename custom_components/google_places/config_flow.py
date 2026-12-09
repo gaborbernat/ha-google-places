@@ -33,7 +33,7 @@ class GooglePlacesConfigFlow(ConfigFlow, domain=DOMAIN):  # simplint: ignore[unu
                 # Google answers 400 for an unknown key and 403 when Places API (New) is off for the key's project.
                 rejected = error.status in {HTTPStatus.BAD_REQUEST, HTTPStatus.FORBIDDEN}
                 errors["base"] = "invalid_api_key" if rejected else "cannot_connect"
-            except ClientError:
+            except ClientError, TimeoutError:
                 errors["base"] = "cannot_connect"
             else:
                 return self.async_create_entry(title="Google Places", data=dict(user_input))
