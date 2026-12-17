@@ -24,12 +24,12 @@ line-length = 120
 format.preview = true
 lint.select = [ "ALL" ]
 lint.ignore = [
-  "CPY",                               # This project does not require copyright notices.
-  "D1",                                # Only modules carry docstrings; names and types document the rest.
-  "DOC",                               # Docstrings explain constraints without repeating signatures.
-  "incorrect-blank-line-before-class", # Use D211's class spacing.
-  "missing-trailing-comma",            # The formatter controls trailing commas.
-  "multi-line-summary-second-line",    # Use D212's summary placement.
+  "CPY",                                         # This project does not require copyright notices.
+  "D1",                                          # Only modules carry docstrings; names and types document the rest.
+  "DOC",                                         # Docstrings explain constraints without repeating signatures.
+  "incorrect-blank-line-before-class-docstring", # Use D211's class spacing.
+  "missing-trailing-comma",                      # The formatter controls trailing commas.
+  "multiline-docstring-summary-on-first-line",   # Use D212's summary placement.
 ]
 lint.per-file-ignores."tests/**/*.py" = [ "assert", "D", "magic-value-comparison" ]
 lint.preview = true
