@@ -8,6 +8,7 @@ from custom_components.google_places.const import DOMAIN
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
     from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
+    from pytest_homeassistant_custom_component.typing import MockHAClientWebSocket, WebSocketGenerator
 
 
 @pytest.fixture(autouse=True)  # ruff: ignore[pytest-fixture-autouse]  # Home Assistant loads custom integrations only with this fixture active
@@ -22,3 +23,8 @@ async def entry(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> Moc
     await hass.config_entries.async_setup(config_entry.entry_id)
     await hass.async_block_till_done()
     return config_entry
+
+
+@pytest.fixture
+async def ws_client(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> MockHAClientWebSocket:
+    return await hass_ws_client(hass)

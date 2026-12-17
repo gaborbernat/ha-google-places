@@ -1,12 +1,17 @@
+import asyncio
 from datetime import timedelta
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Final
+from unittest.mock import patch
 
 import pytest
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMockResponse
 from yarl import URL
+
+from custom_components.google_places.const import DOMAIN
+from tests.nearby import SEARCH_URL, ask_nearby
 
 if TYPE_CHECKING:
     from freezegun.api import FrozenDateTimeFactory
@@ -15,9 +20,8 @@ if TYPE_CHECKING:
     from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
     from pytest_homeassistant_custom_component.typing import MockHAClientWebSocket, WebSocketGenerator
 
-type JsonValue = str | int | float | bool | list[JsonValue] | dict[str, JsonValue] | None
+    from tests.nearby import JsonValue
 
-_SEARCH_URL: Final[str] = "https://places.googleapis.com/v1/places:searchNearby"
 _PARK: Final[dict[str, JsonValue]] = {
     "places": [
         {
@@ -29,16 +33,11 @@ _PARK: Final[dict[str, JsonValue]] = {
 }
 
 
-@pytest.fixture
-async def ws_client(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> MockHAClientWebSocket:
-    return await hass_ws_client(hass)
-
-
 @pytest.mark.usefixtures("entry")
 async def test_nearby_returns_closest_place(
     ws_client: MockHAClientWebSocket, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    aioclient_mock.post(_SEARCH_URL, json=_PARK)
+    aioclient_mock.post(SEARCH_URL, json=_PARK)
 
     await ask_nearby(ws_client)
 
@@ -49,15 +48,11 @@ async def test_nearby_returns_closest_place(
     }
 
 
-async def ask_nearby(ws_client: MockHAClientWebSocket) -> None:
-    await ws_client.send_json_auto_id({"type": "google_places/nearby", "latitude": 34.15981, "longitude": -118.59313})
-
-
 @pytest.mark.usefixtures("entry")
 async def test_nearby_sends_key_mask_and_circle(
     ws_client: MockHAClientWebSocket, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    aioclient_mock.post(_SEARCH_URL, json=_PARK)
+    aioclient_mock.post(SEARCH_URL, json=_PARK)
 
     await ask_nearby(ws_client)
     await ws_client.receive_json()
@@ -65,7 +60,7 @@ async def test_nearby_sends_key_mask_and_circle(
     assert aioclient_mock.mock_calls == [
         (
             "POST",
-            URL(_SEARCH_URL),
+            URL(SEARCH_URL),
             {
                 "locationRestriction": {
                     "circle": {"center": {"latitude": 34.15981, "longitude": -118.59313}, "radius": 50}
@@ -92,7 +87,7 @@ async def test_nearby_falls_back_to_outdoor_places(
         found = _PARK if data["locationRestriction"]["circle"]["radius"] == 150 else {}
         return AiohttpClientMockResponse("post", url, json=found)
 
-    aioclient_mock.post(_SEARCH_URL, side_effect=by_radius)
+    aioclient_mock.post(SEARCH_URL, side_effect=by_radius)
 
     await ask_nearby(ws_client)
 
@@ -106,7 +101,7 @@ async def test_nearby_falls_back_to_outdoor_places(
 async def test_nearby_without_place_returns_none(
     ws_client: MockHAClientWebSocket, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    aioclient_mock.post(_SEARCH_URL, json={})
+    aioclient_mock.post(SEARCH_URL, json={})
 
     await ask_nearby(ws_client)
     response = await ws_client.receive_json()
@@ -118,7 +113,7 @@ async def test_nearby_without_place_returns_none(
 async def test_nearby_asks_google_once_per_spot(
     ws_client: MockHAClientWebSocket, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    aioclient_mock.post(_SEARCH_URL, json=_PARK)
+    aioclient_mock.post(SEARCH_URL, json=_PARK)
 
     await ask_nearby(ws_client)
     await ws_client.receive_json()
@@ -136,7 +131,7 @@ async def test_nearby_saves_cache(
     aioclient_mock: AiohttpClientMocker,
     hass_storage: dict[str, dict[str, JsonValue]],
 ) -> None:
-    aioclient_mock.post(_SEARCH_URL, json=_PARK)
+    aioclient_mock.post(SEARCH_URL, json=_PARK)
 
     freezer.move_to("2026-12-09T08:00:00+00:00")
     await ask_nearby(ws_client)
@@ -182,7 +177,7 @@ async def test_nearby_reads_saved_cache(
     entry: MockConfigEntry,
     expected: tuple[str, int],
 ) -> None:
-    aioclient_mock.post(_SEARCH_URL, json=_PARK)
+    aioclient_mock.post(SEARCH_URL, json=_PARK)
     await hass.config_entries.async_reload(entry.entry_id)
 
     await ask_nearby(ws_client)
@@ -195,7 +190,7 @@ async def test_nearby_reads_saved_cache(
 async def test_nearby_shares_concurrent_lookups(
     ws_client: MockHAClientWebSocket, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    aioclient_mock.post(_SEARCH_URL, json=_PARK)
+    aioclient_mock.post(SEARCH_URL, json=_PARK)
 
     await ask_nearby(ws_client)
     await ask_nearby(ws_client)
@@ -230,7 +225,7 @@ async def test_nearby_requires_admin(
 async def test_nearby_reports_google_failure(
     ws_client: MockHAClientWebSocket, aioclient_mock: AiohttpClientMocker, reply: dict[str, JsonValue]
 ) -> None:
-    aioclient_mock.post(_SEARCH_URL, **reply)
+    aioclient_mock.post(SEARCH_URL, **reply)
 
     await ask_nearby(ws_client)
 
@@ -245,3 +240,65 @@ async def test_nearby_without_entry_is_an_error(
     await ask_nearby(ws_client)
 
     assert (await ws_client.receive_json())["error"] == {"code": "not_loaded", "message": "Google Places is not set up"}
+
+
+async def test_nearby_reuses_cache_after_reload(
+    hass: HomeAssistant, ws_client: MockHAClientWebSocket, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry
+) -> None:
+    aioclient_mock.post(SEARCH_URL, json=_PARK)
+    await ask_nearby(ws_client)
+    await ws_client.receive_json()
+
+    await hass.config_entries.async_reload(entry.entry_id)
+    await ask_nearby(ws_client)
+    response = await ws_client.receive_json()
+
+    assert (response["result"]["name"], aioclient_mock.call_count) == ("Serrania Park", 1)
+
+
+# The sensor stays set up after the failed unload, so its month-start timer is still pending at teardown.
+@pytest.mark.parametrize("expected_lingering_timers", [True])
+async def test_failed_unload_keeps_lookups_working(
+    hass: HomeAssistant, ws_client: MockHAClientWebSocket, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry
+) -> None:
+    aioclient_mock.post(SEARCH_URL, json=_PARK)
+
+    with patch.object(hass.config_entries, "async_unload_platforms", autospec=True, return_value=False):
+        await hass.config_entries.async_unload(entry.entry_id)
+    await ask_nearby(ws_client)
+
+    assert (await ws_client.receive_json())["result"]["name"] == "Serrania Park"
+
+
+@pytest.mark.usefixtures("entry")
+async def test_reload_keeps_lookups_from_both_sides_in_saved_cache(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    ws_client: MockHAClientWebSocket,
+    aioclient_mock: AiohttpClientMocker,
+    hass_storage: dict[str, dict[str, JsonValue]],
+) -> None:
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def held_first_request(_method: str, url: URL, _data: dict[str, JsonValue]) -> AiohttpClientMockResponse:
+        if not started.is_set():
+            started.set()
+            await release.wait()
+        return AiohttpClientMockResponse("post", url, json={})
+
+    aioclient_mock.post(SEARCH_URL, side_effect=held_first_request)
+    freezer.move_to("2026-12-09T08:00:00+00:00")
+    await ask_nearby(ws_client, 34.1)
+    await started.wait()
+    await hass.config_entries.async_reload(hass.config_entries.async_entries(DOMAIN)[0].entry_id)
+    await ask_nearby(ws_client, 34.2)
+    await ws_client.receive_json()
+    release.set()
+    await ws_client.receive_json()
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=11))
+    await hass.async_block_till_done()
+
+    assert hass_storage["google_places.cache"]["data"] == {
+        "34.1000,-118.5931": {"place": None, "fetched": 1796803200.0},
+        "34.2000,-118.5931": {"place": None, "fetched": 1796803200.0},
+    }

@@ -16,5 +16,12 @@
     "abort": {
       "single_instance_allowed": "Google Places is already set up."
     }
+  },
+  "entity": {
+    "sensor": {
+      "monthly_requests": {
+        "name": "Requests this month"
+      }
+    }
   }
 }
