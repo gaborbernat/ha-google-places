@@ -16,7 +16,7 @@ def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
 
 
 @pytest.fixture
-async def entry(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> MockConfigEntry:  # ruff: ignore[unused-function-argument]  # the integration keeps the session it gets at setup, so the mock must exist first
+async def entry(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> MockConfigEntry:  # ruff: ignore[unused-function-parameter]  # the integration keeps the session it gets at setup, so the mock must exist first
     config_entry = MockConfigEntry(domain=DOMAIN, data={"api_key": "test-key"})
     config_entry.add_to_hass(hass)
     await hass.config_entries.async_setup(config_entry.entry_id)
