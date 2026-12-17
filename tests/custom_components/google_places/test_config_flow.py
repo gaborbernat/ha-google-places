@@ -1,5 +1,5 @@
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
 import pytest
 from aiohttp import ClientError
@@ -7,17 +7,16 @@ from homeassistant.config_entries import SOURCE_USER
 from homeassistant.data_entry_flow import FlowResultType
 
 from custom_components.google_places.const import DOMAIN
+from tests.nearby import SEARCH_URL
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigFlowResult
     from homeassistant.core import HomeAssistant
     from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
-_SEARCH_URL: Final[str] = "https://places.googleapis.com/v1/places:searchNearby"
-
 
 async def test_valid_key_creates_entry(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
-    aioclient_mock.post(_SEARCH_URL, json={})
+    aioclient_mock.post(SEARCH_URL, json={})
 
     result = await submit_key(hass)
 
@@ -44,7 +43,7 @@ async def submit_key(hass: HomeAssistant) -> ConfigFlowResult:
 async def test_rejected_key_shows_error(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, status: HTTPStatus, error: str
 ) -> None:
-    aioclient_mock.post(_SEARCH_URL, status=status)
+    aioclient_mock.post(SEARCH_URL, status=status)
 
     result = await submit_key(hass)
 
@@ -57,7 +56,7 @@ async def test_rejected_key_shows_error(
 async def test_unreachable_google_shows_error(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, error: Exception
 ) -> None:
-    aioclient_mock.post(_SEARCH_URL, exc=error)
+    aioclient_mock.post(SEARCH_URL, exc=error)
 
     result = await submit_key(hass)
 

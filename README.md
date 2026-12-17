@@ -52,3 +52,8 @@ the [current pricing](https://developers.google.com/maps/billing-and-pricing/pri
 including empty ones, are kept in Home Assistant storage for 30 days per spot of about 11 m, and lookups for the same
 spot that arrive together share one request, so a place you stop at often costs one or two requests a month. A request
 asks only for the name, type and short address, which keeps it in the Pro tier and gives up after 15 seconds.
+
+The **Requests this month** sensor (`sensor.google_places_requests_this_month`) counts every request sent to Google
+since the start of the month in Home Assistant's time zone, failed ones included, and drops to 0 when a new month
+starts. Cached answers are not counted. The count survives restarts. To get a warning before the free tier runs out,
+trigger an automation when the sensor goes above a number such as 4,000.

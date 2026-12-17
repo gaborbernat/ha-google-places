@@ -12,27 +12,20 @@ if TYPE_CHECKING:
     from aiohttp import ClientSession
     from homeassistant.core import HomeAssistant
 
+    from .usage import RequestCounter
+
 
 class PlaceFinder:
-    def __init__(
-        self, client: PlacesClient, store: Store[dict[str, _CachedPlace]], cache: dict[str, _CachedPlace]
-    ) -> None:
+    def __init__(self, client: PlacesClient, counter: RequestCounter, cache: PlaceCache) -> None:
         self._client = client
-        self._store = store
+        self._counter = counter
         self._cache = cache
         self._lookups: dict[str, asyncio.Task[Place | None]] = {}
-
-    @classmethod
-    async def load(cls, hass: HomeAssistant, client: PlacesClient) -> PlaceFinder:
-        store: Store[dict[str, _CachedPlace]] = Store(hass, 1, "google_places.cache")
-        cutoff = _expiry_cutoff()
-        stored = await store.async_load() or {}
-        return cls(client, store, {key: cached for key, cached in stored.items() if cached["fetched"] > cutoff})
 
     async def nearby(self, latitude: float, longitude: float) -> Place | None:
         # About 11 m: stops at the same spot share one lookup.
         key = f"{latitude:.4f},{longitude:.4f}"
-        if (cached := self._cache.get(key)) is not None and cached["fetched"] > _expiry_cutoff():
+        if (cached := self._cache.get(key)) is not None:
             return cached["place"]
         # Two browsers rendering the same day ask at once; both wait on one billed lookup.
         if (lookup := self._lookups.get(key)) is None:
@@ -44,12 +37,36 @@ class PlaceFinder:
         # A large park's single point can sit far from where people stop in it, so parks get a wider search; it stays
         # small enough that a house near a park is not named after it.
         outdoor = ("park", "city_park", "dog_park", "national_park", "state_park", "hiking_area", "beach", "playground")
-        place = await self._client.search(latitude, longitude, 50, ()) or await self._client.search(
-            latitude, longitude, 150, outdoor
-        )
-        self._cache[key] = _CachedPlace(place=place, fetched=dt_util.utcnow().timestamp())
-        self._store.async_delay_save(lambda: self._cache, 10)
+        place = await self._search(latitude, longitude, 50, ()) or await self._search(latitude, longitude, 150, outdoor)
+        self._cache.put(key, place)
         return place
+
+    async def _search(self, latitude: float, longitude: float, radius: int, types: tuple[str, ...]) -> Place | None:
+        # Counted before sending: Google may bill a request that then fails or times out here.
+        await self._counter.count()
+        return await self._client.search(latitude, longitude, radius, types)
+
+
+class PlaceCache:
+    def __init__(self, store: Store[dict[str, _CachedPlace]], places: dict[str, _CachedPlace]) -> None:
+        self._store = store
+        self._places = places
+
+    @classmethod
+    async def load(cls, hass: HomeAssistant) -> PlaceCache:
+        store: Store[dict[str, _CachedPlace]] = Store(hass, 1, "google_places.cache")
+        cutoff = _expiry_cutoff()
+        stored = await store.async_load() or {}
+        return cls(store, {key: cached for key, cached in stored.items() if cached["fetched"] > cutoff})
+
+    def get(self, key: str) -> _CachedPlace | None:
+        if (cached := self._places.get(key)) is not None and cached["fetched"] > _expiry_cutoff():
+            return cached
+        return None
+
+    def put(self, key: str, place: Place | None) -> None:
+        self._places[key] = _CachedPlace(place=place, fetched=dt_util.utcnow().timestamp())
+        self._store.async_delay_save(lambda: self._places, 10)
 
 
 def _expiry_cutoff() -> float:
@@ -133,6 +150,7 @@ class _Text(TypedDict):
 
 __all__ = [
     "Place",
+    "PlaceCache",
     "PlaceFinder",
     "PlacesClient",
 ]
